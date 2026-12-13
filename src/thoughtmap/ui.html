@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>thoughtmap</title>
+<style>
+:root {
+  --bg: #0b0d12; --panel: #12151c; --panel2: #171b24; --line: #252b38; --text: #e6e9ef; --muted: #8b93a7; --faint: #5b6378;
+  --accent: #7c9cff;
+  --k-prompt: #94a3b8; --k-plan: #60a5fa; --k-step: #9ca3af; --k-backtrack: #f87171; --k-alternative: #c084fc;
+  --k-verify: #fbbf24; --k-conclude: #34d399; --k-action: #22d3ee; --k-say: #cbd5e1; --k-answer: #10b981;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, select, input, textarea { font: inherit; color: inherit; }
+.app { display: grid; grid-template-columns: 300px minmax(0, 1fr) 340px; grid-template-rows: 52px minmax(0, 1fr); height: 100vh; width: 100vw; overflow: hidden; }
+.app.export { grid-template-columns: minmax(0, 1fr) 340px; }
+@media (max-width: 1100px) {
+  .app { grid-template-columns: 270px minmax(0, 1fr); }
+  .app.export { grid-template-columns: minmax(0, 1fr); }
+  aside.right { position: fixed; right: 12px; top: 64px; width: 320px; max-height: calc(100vh - 80px); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); display: none; z-index: 5; }
+  aside.right.show { display: block; }
+  .chips .chip:nth-child(n+3) { display: none; }
+}
+.app.export aside.left { display: none; }
+header { grid-column: 1 / -1; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.logo { font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.logo svg { width: 22px; height: 22px; }
+.title { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.chips { display: flex; gap: 6px; flex-shrink: 0; }
+.chip { padding: 3px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip b { color: var(--text); font-weight: 600; }
+.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: #3a4357; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #0b0d12; font-weight: 600; }
+.btn.primary:disabled { opacity: .5; cursor: default; }
+.btn.on { border-color: var(--accent); color: var(--accent); }
+aside { overflow-y: auto; background: var(--panel); }
+aside.left { border-right: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 16px; }
+aside.right { border-left: 1px solid var(--line); padding: 16px; }
+h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .9px; color: var(--faint); font-weight: 600; }
+label { display: block; color: var(--muted); margin: 8px 0 4px; font-size: 12px; }
+select, input, textarea { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; outline: none; }
+select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+textarea { resize: vertical; min-height: 84px; }
+.hint { color: var(--faint); font-size: 11.5px; margin-top: 5px; }
+.hint.warn { color: #fbbf24; }
+.row { display: flex; gap: 8px; margin-top: 10px; }
+.runs { display: flex; flex-direction: column; gap: 4px; }
+.run { padding: 8px 10px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }
+.run:hover { background: var(--panel2); }
+.run.sel { background: var(--panel2); border-color: var(--line); }
+.run .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run .m { color: var(--faint); font-size: 11.5px; display: flex; gap: 6px; align-items: center; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.dot.running { background: #34d399; box-shadow: 0 0 0 3px rgba(52,211,153,.18); animation: pulse 1.2s infinite; }
+.dot.error { background: #f87171; }
+@keyframes pulse { 50% { opacity: .45; } }
+main { position: relative; overflow: hidden; background:
+  radial-gradient(circle at 1px 1px, #1a1f2b 1px, transparent 0) 0 0 / 22px 22px; cursor: grab; }
+main.drag { cursor: grabbing; }
+svg#canvas { width: 100%; height: 100%; display: block; }
+.toolbar { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
+.legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; background: rgba(18,21,28,.88);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; color: var(--muted); font-size: 11.5px; max-width: 70%; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); text-align: center; pointer-events: none; }
+.empty b { color: var(--muted); display: block; font-size: 15px; margin-bottom: 6px; }
+.node { cursor: pointer; }
+.node .box { fill: var(--panel2); stroke: var(--line); stroke-width: 1; }
+.node.sel .box { stroke: var(--text); stroke-width: 1.6; }
+.node.abandoned { opacity: .42; }
+.node.abandoned .box { stroke-dasharray: 5 4; }
+.node .bar { }
+.nodetext { color: var(--text); font-size: 12px; line-height: 1.38; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  word-break: break-word; padding: 0 12px 0 0; }
+.nodehead { font-size: 10.5px; text-transform: uppercase; letter-spacing: .7px; font-weight: 700; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; padding-right: 10px; }
+.nodehead span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nodehead em { font-style: normal; color: var(--faint); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.live .nodetext::after { content: "▍"; color: var(--accent); animation: pulse .8s infinite; }
+.edge { fill: none; stroke: #343c4f; stroke-width: 1.6; }
+.edge.back { stroke: rgba(248,113,113,.7); stroke-dasharray: 5 4; }
+.edge.alt { stroke: rgba(192,132,252,.75); }
+.edge.dead { opacity: .4; }
+.detail .kind { display: inline-block; padding: 2px 8px; border-radius: 5px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: #0b0d12; }
+.detail .meta { color: var(--faint); margin: 8px 0 12px; font-size: 12px; }
+.detail .body { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; max-height: 46vh; overflow: auto; }
+.note { margin-top: 16px; color: var(--muted); font-size: 12px; border-left: 2px solid var(--line); padding-left: 10px; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; color: var(--muted); }
+.kv b { color: var(--text); text-align: right; }
+.section { margin-bottom: 20px; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#7c9cff" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="4" r="2.2"/><circle cx="5" cy="13" r="2.2"/><circle cx="19" cy="13" r="2.2"/><circle cx="12" cy="20" r="2.2"/><path d="M11 6 6 11M13 6l5 5M6.5 15l4 3.5"/></svg>
+      thoughtmap
+    </div>
+    <div class="title" id="title"></div>
+    <div class="chips" id="chips"></div>
+    <button class="btn" id="exportHtml" title="Download a standalone HTML replay">Export</button>
+  </header>
+
+  <aside class="left">
+    <div>
+      <h3>Ask a model</h3>
+      <label for="provider">Provider</label>
+      <select id="provider"></select>
+      <div class="hint" id="providerHint"></div>
+      <label for="model">Model</label>
+      <input id="model" list="models" placeholder="model name" autocomplete="off">
+      <datalist id="models"></datalist>
+      <label for="prompt">Prompt</label>
+      <textarea id="prompt" placeholder="A question worth thinking about...">How many times does the digit 1 appear when you write out every whole number from 1 to 100?</textarea>
+      <div class="row"><button class="btn primary" id="ask">Think</button></div>
+    </div>
+    <div>
+      <h3>Watch a coding agent</h3>
+      <label for="agent">Agent</label>
+      <select id="agent"></select>
+      <label for="session">Session</label>
+      <select id="session"></select>
+      <div class="hint" id="agentHint"></div>
+      <div class="row"><button class="btn" id="watch">Watch live</button></div>
+    </div>
+    <div>
+      <h3>Runs</h3>
+      <div class="runs" id="runs"></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <svg id="canvas"><g id="viewport"><g id="edges"></g><g id="nodes"></g></g></svg>
+    <div class="empty" id="empty"><div><b>No thoughts yet</b>Ask a model or watch an agent to grow a tree.</div></div>
+    <div class="toolbar">
+      <button class="btn on" id="follow" title="Keep the newest thought in view">Follow</button>
+      <button class="btn" id="replay" title="Replay this run from the start">Replay</button>
+      <button class="btn" id="fit">Fit</button>
+    </div>
+    <div class="legend" id="legend"></div>
+  </main>
+
+  <aside class="right">
+    <div class="section detail" id="detail"><h3>Selected thought</h3><div class="hint">Click a node to read it in full.</div></div>
+    <div class="section"><h3>This run</h3><div class="kv" id="stats"></div></div>
+    <div class="note" id="note"></div>
+  </aside>
+</div>
+
+<script>
+const EXPORT = /*__EXPORT__*/null;
+const KINDS = {
+  prompt: "Prompt", plan: "Plan", step: "Step", backtrack: "Backtrack", alternative: "Alternative",
+  verify: "Check", conclude: "Conclusion", action: "Tool call", say: "Narration", answer: "Answer"
+};
+const color = k => getComputedStyle(document.documentElement).getPropertyValue("--k-" + k).trim() || "#9ca3af";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+const runs = new Map();       // id -> {info, nodes: Map, opCount, loaded, pending, open}
+let current = null, selected = null, follow = true, view = {x: 40, y: 30, k: 1}, replaying = null;
+
+// ---------------------------------------------------------------------------------------------------------- state
+function newRun(info) { return {info, nodes: new Map(), opCount: 0, loaded: false, pending: [], open: null}; }
+
+function apply(run, op) {
+  run.opCount++;
+  switch (op.op) {
+    case "node": run.nodes.set(op.node.id, {...op.node}); run.open = op.node.id; break;
+    case "append": { const n = run.nodes.get(op.id); if (n) n.text += op.text; break; }
+    case "close": { const n = run.nodes.get(op.id); if (n) n.text = n.text.trim(); if (run.open === op.id) run.open = null; break; }
+    case "abandon": { const n = run.nodes.get(op.id); if (n) n.abandoned = true; break; }
+    case "done": run.info.stats = op.stats; run.info.status = run.info.status === "running" ? "done" : run.info.status; run.open = null; break;
+  }
+}
+
+async function load(id) {
+  const run = runs.get(id);
+  const data = await (await fetch("/api/run/" + id)).json();
+  run.info = data.run; run.nodes = new Map(); run.opCount = 0;
+  data.ops.forEach(op => apply(run, op));
+  run.pending.filter(m => m.seq >= data.ops.length).forEach(m => apply(run, m.op));
+  run.pending = []; run.loaded = true;
+  if (run.info.status !== "running") run.open = null;
+}
+
+// --------------------------------------------------------------------------------------------------------- layout
+const W = 280, H = 78, GX = 26, GY = 34;
+function layout(run) {
+  const kids = new Map(), pos = new Map();
+  let root = null;
+  for (const n of run.nodes.values()) {
+    if (n.parent === null || n.parent === undefined || !run.nodes.has(n.parent)) { if (root === null) root = n.id; continue; }
+    if (!kids.has(n.parent)) kids.set(n.parent, []);
+    kids.get(n.parent).push(n.id);
+  }
+  if (root === null) return pos;
+  const width = new Map();
+  const measure = id => {   // iterative post-order: long chains must not overflow the stack
+    const stack = [[id, false]];
+    while (stack.length) {
+      const [n, done] = stack.pop();
+      const c = kids.get(n) || [];
+      if (done) width.set(n, Math.max(1, c.reduce((s, k) => s + width.get(k), 0)));
+      else { stack.push([n, true]); c.forEach(k => stack.push([k, false])); }
+    }
+  };
+  measure(root);
+  const stack = [[root, 0, 0]];
+  while (stack.length) {
+    const [id, x0, depth] = stack.pop();
+    const w = width.get(id);
+    pos.set(id, {x: x0 + (w * (W + GX) - GX) / 2 - W / 2, y: depth * (H + GY)});
+    let x = x0;
+    for (const k of kids.get(id) || []) { stack.push([k, x, depth + 1]); x += width.get(k) * (W + GX); }
+  }
+  return pos;
+}
+
+// --------------------------------------------------------------------------------------------------------- render
+let frame = 0;
+function render() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }
+
+function draw() {
+  const run = runs.get(current);
+  $("empty").style.display = run && run.nodes.size ? "none" : "grid";
+  drawRuns(); drawStats(run);
+  if (!run) { $("nodes").innerHTML = ""; $("edges").innerHTML = ""; return; }
+  $("title").textContent = run.info.title + (run.info.model ? "  ·  " + run.info.model : "") + "  ·  " + run.info.source;
+  const pos = layout(run);
+  let edges = "", nodes = "";
+  for (const n of run.nodes.values()) {
+    const p = pos.get(n.id); if (!p) continue;
+    const pp = n.parent !== null && pos.get(n.parent);
+    if (pp) {
+      const x1 = pp.x + W / 2, y1 = pp.y + H, x2 = p.x + W / 2, y2 = p.y, my = (y1 + y2) / 2;
+      const cls = n.kind === "backtrack" ? "back" : n.kind === "alternative" ? "alt" : "";
+      edges += `<path class="edge ${cls} ${n.abandoned ? "dead" : ""}" d="M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}"/>`;
+    }
+    const c = color(n.kind), live = run.open === n.id && run.info.status === "running";
+    const label = n.kind === "action" && n.label ? n.label : KINDS[n.kind] || n.kind;
+    const text = n.text || (n.kind === "answer" ? "" : "…");
+    nodes += `<g class="node ${n.abandoned ? "abandoned" : ""} ${selected === n.id ? "sel" : ""} ${live ? "live" : ""}" data-id="${n.id}" transform="translate(${p.x},${p.y})">
+      <rect class="box" width="${W}" height="${H}" rx="9"/>
+      <rect class="bar" width="4" height="${H - 16}" x="0" y="8" rx="2" fill="${c}"/>
+      <foreignObject x="14" y="8" width="${W - 20}" height="${H - 14}"><div xmlns="http://www.w3.org/1999/xhtml">
+        <div class="nodehead" style="color:${c}"><span>${esc(label)}</span><em>${n.t !== undefined ? n.t.toFixed(1) + "s" : ""}</em></div>
+        <div class="nodetext">${esc(text.slice(0, 400))}</div></div></foreignObject></g>`;
+  }
+  $("edges").innerHTML = edges; $("nodes").innerHTML = nodes;
+  if (follow && run.nodes.size) {
+    const last = [...run.nodes.values()].pop(), p = pos.get(last.id), box = $("main").getBoundingClientRect();
+    if (p) { view.x = box.width / 2 - (p.x + W / 2) * view.k; view.y = Math.min(30, box.height * 0.62 - (p.y + H) * view.k); }
+  }
+  applyView(); drawDetail(run);
+}
+
+function applyView() { $("viewport").setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`); }
+
+function drawRuns() {
+  if (EXPORT) return;
+  const list = [...runs.values()].reverse();
+  $("runs").innerHTML = list.length ? list.map(r => `<div class="run ${r.info.id === current ? "sel" : ""}" data-id="${r.info.id}">
+      <div class="t">${esc(r.info.title)}</div>
+      <div class="m"><span class="dot ${r.info.status}"></span>${esc(r.info.source)}${r.info.model ? " · " + esc(r.info.model) : ""}</div></div>`).join("")
+    : `<div class="hint">Nothing yet.</div>`;
+}
+
+function drawStats(run) {
+  const s = run && run.info.stats || {};
+  const chip = (label, v) => `<span class="chip"><b>${v ?? 0}</b> ${label}</span>`;
+  $("chips").innerHTML = run ? chip("steps", s.steps) + chip("backtracks", s.backtracks) + chip("alternatives", s.alternatives) +
+    chip("checks", s.verifications) + (s.actions ? chip("tool calls", s.actions) : "") : "";
+  $("stats").innerHTML = run ? [
+    ["Thinking steps", s.steps], ["Backtracks", s.backtracks], ["Alternatives", s.alternatives], ["Checks", s.verifications],
+    ["Tool calls", s.actions], ["Abandoned", s.abandoned], ["Thinking chars", (s.thinking_chars || 0).toLocaleString()],
+    ["Seconds", s.seconds]].map(([k, v]) => `<span>${k}</span><b>${v ?? 0}</b>`).join("") : "";
+  const summary = run && /summary/.test(run.info.source);
+  $("note").textContent = summary
+    ? "This provider streams a summary of the model's reasoning, not the raw chain of thought, so the tree shows the summary's structure."
+    : run && /Claude Code|Codex|Gemini CLI/.test(run.info.source)
+    ? "Agent transcripts hold tool calls and narration, plus reasoning text when the agent saved it (summaries for Claude and Codex)."
+    : "";
+}
+
+function drawDetail(run) {
+  const n = run && selected !== null && run.nodes.get(selected);
+  if (!n) return;
+  const c = color(n.kind);
+  $("detail").innerHTML = `<h3>Selected thought</h3><span class="kind" style="background:${c}">${esc(n.kind === "action" && n.label ? n.label : KINDS[n.kind] || n.kind)}</span>
+    <div class="meta">#${n.id}${n.t !== undefined ? " · " + n.t.toFixed(2) + "s" : ""}${n.abandoned ? " · abandoned branch" : ""}${n.parent !== null ? " · from #" + n.parent : ""}</div>
+    <div class="body">${esc(n.text || "")}</div>`;
+}
+
+function drawLegend() {
+  $("legend").innerHTML = Object.entries(KINDS).map(([k, v]) => `<span><i style="background:${color(k)}"></i>${v}</span>`).join("") +
+    `<span style="opacity:.7"><i style="border:1px dashed #8b93a7;background:none"></i>abandoned</span>`;
+}
+
+function fit() {
+  const run = runs.get(current); if (!run) return;
+  const pos = [...layout(run).values()]; if (!pos.length) return;
+  const box = $("main").getBoundingClientRect();
+  const minX = Math.min(...pos.map(p => p.x)), maxX = Math.max(...pos.map(p => p.x + W));
+  const minY = Math.min(...pos.map(p => p.y)), maxY = Math.max(...pos.map(p => p.y + H));
+  view.k = Math.max(0.15, Math.min(1.2, Math.min((box.width - 60) / (maxX - minX), (box.height - 90) / (maxY - minY))));
+  view.x = (box.width - (maxX - minX) * view.k) / 2 - minX * view.k; view.y = 30 - minY * view.k;
+  setFollow(false); applyView();
+}
+
+function setFollow(on) { follow = on; $("follow").classList.toggle("on", on); if (on) render(); }
+
+// -------------------------------------------------------------------------------------------------------- actions
+async function select(id) {
+  current = id; selected = null;
+  $("detail").innerHTML = `<h3>Selected thought</h3><div class="hint">Click a node to read it in full.</div>`;
+  const run = runs.get(id);
+  if (run && !run.loaded && !EXPORT) await load(id);
+  setFollow(true); render();
+}
+
+async function replay() {
+  const run = runs.get(current); if (!run) return;
+  if (replaying) { replaying.stop = true; }
+  const ops = EXPORT ? EXPORT.ops : (await (await fetch("/api/run/" + current)).json()).ops;
+  const token = replaying = {stop: false};
+  const info = {...run.info, status: "running"};
+  const fresh = newRun(info); fresh.loaded = true; runs.set(current, fresh); setFollow(true);
+  for (const op of ops) {
+    if (token.stop) return;
+    apply(fresh, op);
+    if (op.op === "node" || op.op === "abandon") { render(); await new Promise(r => setTimeout(r, 140)); }
+    else if (op.op === "append") { render(); await new Promise(r => setTimeout(r, 4)); }
+  }
+  fresh.info = {...run.info, status: info.status === "running" ? run.info.status : info.status}; render();
+  replaying = null;
+}
+
+async function loadProviders() {
+  const list = await (await fetch("/api/providers")).json();
+  $("provider").innerHTML = list.map(p => `<option value="${p.id}">${esc(p.name)}${p.unavailable ? " (not set up)" : ""}</option>`).join("");
+  // Default to a local model when one is running; cloud providers cost money, so they are only ever picked by hand.
+  const firstReady = list.find(p => !p.unavailable && !p.summary_only && p.id !== "demo") || list.find(p => p.id === "demo");
+  $("provider").value = firstReady.id;
+  const update = async () => {
+    const p = list.find(x => x.id === $("provider").value);
+    $("model").value = p.default_model || "";
+    $("providerHint").className = "hint" + (p.unavailable ? " warn" : "");
+    $("providerHint").textContent = p.unavailable || (p.summary_only ? "Streams a summary of the reasoning." : "Streams the raw reasoning.");
+    const models = await (await fetch("/api/models?provider=" + p.id)).json();
+    $("models").innerHTML = models.map(m => `<option value="${esc(m)}">`).join("");
+    if (models.length && !p.default_model) $("model").value = models[0];
+    if (models.length && p.id === "ollama" && !models.includes($("model").value)) $("model").value = models[0];
+  };
+  $("provider").onchange = update; update();
+}
+
+async function loadAgents() {
+  const list = await (await fetch("/api/agents")).json();
+  $("agent").innerHTML = list.map(a => `<option value="${a.id}">${esc(a.name)} (${a.sessions.length ? a.sessions.length + " recent" : "none found"})</option>`).join("");
+  const first = list.find(a => a.sessions.length); if (first) $("agent").value = first.id;
+  const update = () => {
+    const a = list.find(x => x.id === $("agent").value);
+    $("session").innerHTML = a.sessions.map(s => `<option value="${esc(s.path)}">${new Date(s.mtime * 1000).toLocaleString()} · ${esc(s.name.slice(0, 26))}</option>`).join("");
+    $("agentHint").textContent = a.sessions.length ? "Shows the last turns, then follows the session as the agent works." : "No sessions found for this agent on this machine.";
+    $("watch").disabled = !a.sessions.length;
+  };
+  $("agent").onchange = update; update();
+}
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onmessage = async e => {
+    const m = JSON.parse(e.data);
+    if (m.type === "run") {
+      let run = runs.get(m.run.id);
+      if (!run) {
+        run = newRun(m.run); runs.set(m.run.id, run);
+        if (follow || current === null) { current = m.run.id; selected = null; await load(m.run.id); }
+      } else run.info = {...run.info, ...m.run};
+      render();
+    } else if (m.type === "op") {
+      const run = runs.get(m.run);
+      if (!run || replaying && m.run === current) return;
+      if (!run.loaded) { run.pending.push(m); return; }
+      if (m.seq < run.opCount) return;
+      apply(run, m.op);
+      if (m.run === current) render(); else drawRuns();
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------- input
+$("nodes").addEventListener("click", e => {
+  const g = e.target.closest(".node"); if (!g) return;
+  selected = +g.dataset.id; document.querySelector("aside.right").classList.add("show"); render();
+});
+$("runs").addEventListener("click", e => { const r = e.target.closest(".run"); if (r) select(+r.dataset.id); });
+$("fit").onclick = fit;
+$("main").addEventListener("click", e => { if (!e.target.closest(".node")) document.querySelector("aside.right").classList.remove("show"); });
+$("follow").onclick = () => setFollow(!follow);
+$("replay").onclick = replay;
+$("exportHtml").onclick = () => {
+  if (EXPORT) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([document.documentElement.outerHTML], {type: "text/html"})); a.download = "thoughtmap.html"; a.click(); return; }
+  if (current !== null) location.href = "/export/" + current + ".html";
+};
+$("ask").onclick = async () => {
+  const body = {provider: $("provider").value, model: $("model").value, prompt: $("prompt").value};
+  if (!body.prompt.trim()) return;
+  $("ask").disabled = true; setFollow(true);
+  try {
+    const r = await fetch("/api/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const info = await r.json(); if (info.id) { current = info.id; }
+  } finally { $("ask").disabled = false; }
+};
+$("prompt").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("ask").click(); });
+$("watch").onclick = async () => {
+  setFollow(true);
+  const r = await fetch("/api/watch", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({agent: $("agent").value, path: $("session").value})});
+  const res = await r.json(); $("agentHint").textContent = res.error || "Watching. New turns appear as the agent works.";
+};
+
+let drag = null;
+$("main").addEventListener("mousedown", e => {
+  if (e.target.closest(".node, .toolbar, .legend")) return;
+  drag = {x: e.clientX - view.x, y: e.clientY - view.y}; $("main").classList.add("drag");
+});
+window.addEventListener("mousemove", e => { if (!drag) return; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; setFollow(false); applyView(); });
+window.addEventListener("mouseup", () => { drag = null; $("main").classList.remove("drag"); });
+$("main").addEventListener("wheel", e => {
+  e.preventDefault();
+  const box = $("main").getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey || e.altKey) {
+    const k = Math.max(0.15, Math.min(2, view.k * Math.exp(-e.deltaY * 0.0015)));
+    const mx = e.clientX - box.left, my = e.clientY - box.top;
+    view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k;
+  } else { view.x -= e.deltaX; view.y -= e.deltaY; }
+  setFollow(false); applyView();
+}, {passive: false});
+window.addEventListener("resize", render);
+
+// ----------------------------------------------------------------------------------------------------------- boot
+drawLegend();
+if (EXPORT) {
+  $("app").classList.add("export");
+  const run = newRun({...EXPORT.run}); run.loaded = true; EXPORT.ops.forEach(op => apply(run, op)); run.open = null;
+  runs.set(EXPORT.run.id, run); current = EXPORT.run.id; render(); setTimeout(fit, 50);
+} else {
+  (async () => {
+    const state = await (await fetch("/api/state")).json();
+    for (const info of state.runs) runs.set(info.id, newRun(info));
+    if (state.runs.length) await select(state.runs[state.runs.length - 1].id);
+    connect(); loadProviders(); loadAgents(); render();
+  })();
+}
+</script>
+</body>
+</html>

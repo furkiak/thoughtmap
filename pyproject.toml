@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "thoughtmap"
+version = "0.1.0"
+description = "Watch a reasoning model think, as a live tree: Ollama, LM Studio, Claude, OpenAI, Gemini, and coding agents like Claude Code, Codex and Gemini CLI."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "furkiak"}]
+keywords = ["llm", "reasoning", "chain-of-thought", "visualization", "ollama", "claude", "codex", "gemini", "local-llm", "thinking"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Environment :: Web Environment",
+]
+dependencies = []
+
+[project.optional-dependencies]
+claude = ["anthropic"]
+
+[project.urls]
+Homepage = "https://github.com/furkiak/thoughtmap"
+Demo = "https://furkiak.github.io/thoughtmap/demo.html"
+
+[project.scripts]
+thoughtmap = "thoughtmap.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+thoughtmap = ["ui.html"]
