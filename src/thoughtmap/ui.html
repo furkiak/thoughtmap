@@ -246,7 +246,7 @@ function draw() {
     }
     const c = color(n.kind), live = run.open === n.id && run.info.status === "running";
     const label = n.kind === "action" && n.label ? n.label : KINDS[n.kind] || n.kind;
-    const text = n.text || (n.kind === "answer" ? "" : "…");
+    const text = plain(n.text) || (n.kind === "answer" ? "" : "…");
     nodes += `<g class="node ${n.abandoned ? "abandoned" : ""} ${selected === n.id ? "sel" : ""} ${live ? "live" : ""}" data-id="${n.id}" transform="translate(${p.x},${p.y})">
       <rect class="box" width="${W}" height="${H}" rx="9"/>
       <rect class="bar" width="4" height="${H - 16}" x="0" y="8" rx="2" fill="${c}"/>
@@ -303,6 +303,9 @@ function drawLegend() {
   $("legend").innerHTML = Object.entries(KINDS).map(([k, v]) => `<span><i style="background:${color(k)}"></i>${v}</span>`).join("") +
     `<span style="opacity:.7"><i style="border:1px dashed #8b93a7;background:none"></i>abandoned</span>`;
 }
+
+// Cards show a plain preview; the side panel keeps the text exactly as the model wrote it.
+function plain(text) { return text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1"); }
 
 function fit() {
   const run = runs.get(current); if (!run) return;

@@ -1,11 +1,15 @@
 # thoughtmap
 
+[![ci](https://github.com/furkiak/thoughtmap/actions/workflows/ci.yml/badge.svg)](https://github.com/furkiak/thoughtmap/actions/workflows/ci.yml)
+
 **Watch a reasoning model think, as a live tree.**
 
 Reasoning models write their thinking as one long wall of text. The text has structure, though: they make a plan,
 try something, say *"wait, that's wrong"*, go back, try another way, check the result and conclude. thoughtmap
 reads the thinking as it streams and draws that structure while it happens. Wrong turns show up as abandoned
 branches, backtracks as red dashed edges, and alternative approaches as new branches.
+
+[![A reasoning trace drawn as a tree: a wrong turn fades out, the model backtracks, tries an alternative, checks it and answers](https://raw.githubusercontent.com/furkiak/thoughtmap/main/docs/demo.gif)](https://furkiak.github.io/thoughtmap/demo.html)
 
 **[Live demo](https://furkiak.github.io/thoughtmap/demo.html)** (a standalone replay, no install)
 
