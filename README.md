@@ -14,7 +14,7 @@ branches, backtracks as red dashed edges, and alternative approaches as new bran
 **[Live demo](https://furkiak.github.io/thoughtmap/demo.html)** (a standalone replay, no install)
 
 ```
-pip install git+https://github.com/furkiak/thoughtmap
+pip install thoughtmap
 thoughtmap demo
 ```
 
