@@ -1,6 +1,7 @@
 """Local web server: streams thought trees to the browser over server-sent events."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import queue
@@ -8,7 +9,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 from . import __version__
 from .providers import PROVIDERS, ProviderError
@@ -85,7 +86,7 @@ class Hub:
 
 def ask(hub: Hub, provider_id: str, model: str, prompt: str) -> Run:
     provider = PROVIDERS[provider_id]
-    model = model or provider.default_model
+    model = provider.pick_model(model)
     run = hub.new_run(prompt, provider.name + (" (summary)" if provider.summary_only else ""), model)
 
     def work():
@@ -195,7 +196,19 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, code: int = 200):
         self._send(code, json.dumps(obj, ensure_ascii=False))
 
+    def _foreign(self) -> bool:
+        """True for a request another web site made the browser send. The server can read agent transcripts and spend
+        API credit, so a page the user merely visits must not reach it, directly or through DNS rebinding."""
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        if origin and urlsplit(origin).netloc.lower() != host.lower():
+            return True
+        # Bound to loopback, only local names are genuine. With --host the user chose to serve other machines.
+        return _is_loopback(self.server.server_address[0]) and not _is_loopback(urlsplit("//" + host).hostname or "")
+
     def do_GET(self):
+        if self._foreign():
+            return self._json({"error": "request from another site refused"}, 403)
         url = urlparse(self.path)
         hub = self.hub
         if url.path == "/":
@@ -234,6 +247,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if self._foreign():
+            return self._json({"error": "request from another site refused"}, 403)
         url = urlparse(self.path)
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
@@ -276,6 +291,15 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             self.hub.unsubscribe(q)
+
+
+def _is_loopback(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _int(s: str) -> int:
