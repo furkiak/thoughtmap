@@ -38,7 +38,7 @@ locally: one Python process serves a single-page UI on `127.0.0.1`.
 
 ```bash
 thoughtmap                                   # open the UI, then pick a provider or an agent session
-thoughtmap ask "Is 1001 prime?" -m qwen3:8b  # ask Ollama and watch it think
+thoughtmap ask "Is 1001 prime?" -m qwen3:8b  # ask Ollama and watch it think (no -m: a model you have)
 thoughtmap ask "..." -p claude -m claude-opus-5-5
 thoughtmap ask "..." -p openai-compatible -m deepseek-r1-distill-qwen-7b   # LM Studio on :1234
 thoughtmap watch claude-code                 # follow your latest Claude Code session live
@@ -107,7 +107,7 @@ Be clear about this, because it matters:
 
 | Variable | Default | |
 |---|---|---|
-| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server; `0.0.0.0` and a missing port work as they do in Ollama |
 | `THOUGHTMAP_OPENAI_BASE_URL` | `http://127.0.0.1:1234/v1` | any OpenAI-compatible server (LM Studio's default) |
 | `THOUGHTMAP_OPENAI_API_KEY` | | for hosted compatible APIs (OpenRouter, DeepSeek) |
 | `ANTHROPIC_API_KEY` | | or sign in once with `ant auth login` |
@@ -115,7 +115,7 @@ Be clear about this, because it matters:
 | `GEMINI_API_KEY` | | Gemini API |
 
 Keys are read from the environment only, never stored, and only sent to their own provider. Cloud providers cost
-money per request, so the UI never picks one by default.
+money per request, so the UI never picks one by default. The local server refuses requests made by other web sites.
 
 For Claude, thoughtmap streams with adaptive thinking and `display: "summarized"`, and turns on the server-side
 refusal fallback (`fallbacks: "default"`), so a request a safety classifier declines is retried on a fallback model

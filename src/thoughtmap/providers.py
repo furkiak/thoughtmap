@@ -6,12 +6,14 @@ is what thoughtmap shows for them.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Iterator
+from urllib.parse import urlsplit, urlunsplit
 
 Event = tuple[str, str]  # ("thinking" | "answer", text)
 
@@ -31,8 +33,11 @@ def _post_stream(url: str, body: dict, headers: dict | None = None, timeout: flo
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise ProviderError(f"Cannot reach {url}: {getattr(e, 'reason', e)}") from e
     with resp:
-        for line in resp:
-            yield line
+        try:
+            for line in resp:
+                yield line
+        except (OSError, http.client.HTTPException) as e:
+            raise ProviderError(f"The connection to {url} broke off: {e or type(e).__name__}") from e
 
 
 def _get_json(url: str, headers: dict | None = None, timeout: float = 2) -> dict:
@@ -105,12 +110,32 @@ class Provider:
     summary_only: bool = False
     default_model: str = ""
 
+    def pick_model(self, model: str = "") -> str:
+        """The model to use when none is named: the default, or for a local server one it really has."""
+        if model or self.id not in ("ollama", "openai-compatible"):
+            return model or self.default_model
+        installed = self.models()
+        return self.default_model if self.default_model in installed or not installed else installed[0]
+
 
 # Ollama ===============================================================================================================
 
 def _ollama_host() -> str:
-    host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
-    return host if host.startswith("http") else "http://" + host
+    """OLLAMA_HOST read the way Ollama reads it. It is also the server's listen address, so it may hold no port, or a
+    wildcard such as 0.0.0.0, which is not an address a client can connect to on Windows."""
+    host = os.environ.get("OLLAMA_HOST", "").strip().rstrip("/") or "127.0.0.1"
+    bare = "://" not in host
+    url = urlsplit("http://" + host if bare else host)
+    name = url.hostname or ""
+    try:
+        port = url.port
+    except ValueError:
+        port = None
+    port = port or (11434 if bare else None)
+    if name in ("", "0.0.0.0", "::"):
+        name = "127.0.0.1"
+    netloc = (f"[{name}]" if ":" in name else name) + (f":{port}" if port else "")
+    return urlunsplit((url.scheme, netloc, url.path, "", ""))
 
 
 def ollama_stream(model: str, prompt: str) -> Iterator[Event]:
@@ -174,7 +199,10 @@ def compat_stream(model: str, prompt: str) -> Iterator[Event]:
     splitter = ThinkTagSplitter()
     body = {"model": model, "stream": True, "messages": [{"role": "user", "content": prompt}]}
     for data in _sse(_post_stream(_compat_base() + "/chat/completions", body, _compat_headers())):
-        for choice in data.get("choices", []):
+        if data.get("error"):  # sent inside a 200 stream, for example when the context is too long
+            error = data["error"]
+            raise ProviderError(str(error.get("message") or error) if isinstance(error, dict) else str(error))
+        for choice in data.get("choices") or []:
             delta = choice.get("delta") or {}
             reasoning = delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
             if isinstance(reasoning, str) and reasoning:

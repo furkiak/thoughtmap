@@ -1,6 +1,8 @@
 import json
 import os
 import random
+import socket
+import struct
 import sys
 import threading
 import types
@@ -79,6 +81,17 @@ class SplitterTests(unittest.TestCase):
             self.assertEqual(collect(events), {"thinking": "First, 2+2. Wait, carry.", "answer": "The answer is 4."})
 
 
+class OllamaHostTests(unittest.TestCase):
+    def test_reads_the_variable_like_ollama(self):
+        for value, url in {"": "http://127.0.0.1:11434", "0.0.0.0": "http://127.0.0.1:11434",
+                           "0.0.0.0:5000": "http://127.0.0.1:5000", ":5000": "http://127.0.0.1:5000",
+                           "[::]:11434": "http://127.0.0.1:11434", "[::1]": "http://[::1]:11434",
+                           "192.168.1.5": "http://192.168.1.5:11434", "http://box:11434/": "http://box:11434",
+                           "https://ollama.example/api-root": "https://ollama.example/api-root"}.items():
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"OLLAMA_HOST": value}):
+                self.assertEqual(providers._ollama_host(), url)
+
+
 class HttpProviderTests(unittest.TestCase):
     def tearDown(self):
         self.server.close()
@@ -115,6 +128,41 @@ class HttpProviderTests(unittest.TestCase):
             self.assertEqual(collect(providers.compat_stream("local", "q")), {"thinking": "Think more.", "answer": "Done."})
             self.assertEqual(providers.compat_models(), ["local"])
         self.assertEqual(self.server.requests[0][1]["Authorization"], "Bearer k")
+
+    def test_openai_compatible_error_inside_the_stream(self):
+        self.server = FakeServer({"/v1/chat/completions": (200, sse({"error": {"message": "context length exceeded"}}))})
+        with mock.patch.dict(os.environ, {"THOUGHTMAP_OPENAI_BASE_URL": self.server.url + "/v1"}):
+            with self.assertRaisesRegex(ProviderError, "context length exceeded"):
+                list(providers.compat_stream("local", "q"))
+
+    def test_broken_connection_is_a_provider_error(self):
+        self.server = FakeServer({})
+        listener = socket.create_server(("127.0.0.1", 0))
+        first_line_read = threading.Event()
+
+        def reset_mid_stream():
+            conn, _ = listener.accept()
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n{}\n")
+            first_line_read.wait(10)
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+            conn.close()
+
+        threading.Thread(target=reset_mid_stream, daemon=True).start()
+        with listener:
+            lines = providers._post_stream(f"http://127.0.0.1:{listener.getsockname()[1]}/", {})
+            self.assertEqual(next(lines), b"{}\n")
+            first_line_read.set()
+            with self.assertRaisesRegex(ProviderError, "broke off"):
+                next(lines)
+
+    def test_model_defaults_to_an_installed_one(self):
+        self.server = FakeServer({"/api/tags": (200, [b'{"models":[{"name":"gpt-oss:20b"}]}'])})
+        ollama = providers.PROVIDERS["ollama"]
+        with mock.patch.dict(os.environ, {"OLLAMA_HOST": self.server.url}):
+            self.assertEqual(ollama.pick_model(), "gpt-oss:20b")
+            self.assertEqual(ollama.pick_model("phi4"), "phi4")
+        self.assertEqual(providers.PROVIDERS["openai"].pick_model(), "gpt-5")
 
     def test_openai_responses_summary(self):
         chunks = sse({"type": "response.reasoning_summary_text.delta", "item_id": "r1", "summary_index": 0, "delta": "Plan it."},

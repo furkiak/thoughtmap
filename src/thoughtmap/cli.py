@@ -59,9 +59,12 @@ def _print_tree(tree: ThoughtTree) -> None:
 def _ask_text(args) -> int:
     """`ask --text`: no browser, print the tree (or its JSON ops) when the model is done."""
     provider = PROVIDERS[args.provider]
+    model = provider.pick_model(args.model)
+    if not args.model:
+        print(f"thoughtmap: using {model or provider.name}", file=sys.stderr)
     tree = ThoughtTree(prompt=args.prompt)
     try:
-        for kind, text in provider.stream(args.model or provider.default_model, args.prompt):
+        for kind, text in provider.stream(model, args.prompt):
             (tree.thinking if kind == "thinking" else tree.answer)(text)
             if kind == "thinking" and not args.json:
                 print(".", end="", flush=True, file=sys.stderr)
@@ -115,11 +118,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("demo", parents=[common], help="replay a bundled reasoning trace (no model needed)")
     sub.add_parser("providers", help="show which providers are set up")
 
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version")):
+        argv = ["ui", *argv]  # `thoughtmap --port 8000` opens the UI too
     args = parser.parse_args(argv)
-    cmd = args.cmd or "ui"
+    cmd = args.cmd
     if cmd == "ui":
-        if not args.cmd:
-            args = parser.parse_args(["ui"] + (argv or sys.argv[1:]))
         return _serve(args)
     if cmd == "ask":
         if args.text or args.json:
