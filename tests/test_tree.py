@@ -78,6 +78,23 @@ class TreeTests(unittest.TestCase):
                     i += n
                 self.assertEqual(shape(build(chunks)), expected)
 
+    def test_chunking_does_not_change_awkward_text(self):
+        # Short sentences, markers that need a whole sentence to classify, quotes and paragraph breaks.
+        parts = ["I count again to be sure. ", "Hmm, interesting. ", "Wait, that's wrong. ", "The value (x.) is ok. ",
+                 "Alternatively, use 3! ", "But wait, let me check this carefully. ", "So the answer is 5.\n\n", "One line\n",
+                 "I will add the numbers in the second list one more time to make sure. ", 'It says "no." ', "2. Next item\n\n"]
+        rng = random.Random(1)
+        for _ in range(400):
+            text = "".join(rng.choice(parts) for _ in range(rng.randint(3, 10)))
+            size = rng.choice([1, 3, 7, 20])
+            with self.subTest(text=text, size=size):
+                self.assertEqual(shape(build([text[i:i + size] for i in range(0, len(text), size)])), shape(build([text])))
+
+    def test_text_is_streamed_before_the_step_ends(self):
+        tree = ThoughtTree(prompt="q", clock=Clock())
+        tree.thinking("The first sentence is over. " + "word " * 40)
+        self.assertGreater(len(replay(tree.ops)[1]["text"]), 200)
+
     def test_actions_and_long_steps(self):
         tree = ThoughtTree(prompt="fix the bug", clock=Clock())
         tree.thinking("I need to read the file first.")

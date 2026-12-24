@@ -45,7 +45,10 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"')\]]*\s+")
 _STRONG_START = ("backtrack", "alternative", "verify", "conclude")
 _MAX_STEP_CHARS = 420
-_CLASSIFY_CHARS = 160  # classify once the first sentence is complete, or after this many characters
+_HEAD_CHARS = 120  # a step is classified by its first sentence, or by this many characters of it
+_HEAD_END = re.compile(r"[.!?:][\"')\]]*\s|\n")
+# Text that may still turn into a sentence end or a paragraph break when the next chunk arrives.
+_UNDECIDED_TAIL = re.compile(r"(?:[.!?][\"')\]]*)?\s*\Z")
 
 
 _INTERJECTION = re.compile(r"^(?:but\s+)?(?:(?:wait|hmm+|hold on|okay|ok|alright|oh|actually|bekle|dur|tamam)[,.!]?\s+)+", re.I)
@@ -53,9 +56,17 @@ _REASSURE = re.compile(r"\b(?:to be sure|to make sure|just to (?:check|confirm|b
 _WRONG = re.compile(r"\b(?:wrong|mistake|incorrect|error|not right|doesn't (?:work|match)|yanlış|hata)\b", re.I)
 
 
+def _head(text: str) -> tuple[str, bool]:
+    """The part of a step that decides its kind, and whether more text can no longer change it."""
+    window = text.lstrip(" \t\n-#>•0123456789.)")[:_HEAD_CHARS + 1]
+    end = _HEAD_END.search(window)
+    if end:
+        return window[:end.end()].strip(), True
+    return window[:_HEAD_CHARS].strip(), len(window) > _HEAD_CHARS
+
+
 def classify(text: str) -> str:
-    head = text.lstrip(" \t\n-#>•0123456789.)").strip()
-    head = re.split(r"(?<=[.!?:])\s|\n", head, maxsplit=1)[0][:120]  # first sentence only
+    head = _head(text)[0]
     if head.startswith("*"):
         return "step"  # "**Wait**" in markdown is prose, not the model changing its mind
     # "Wait, let me check" is a check prompted by doubt, not yet a change of mind.
@@ -184,25 +195,24 @@ class ThoughtTree:
                 if not stripped:
                     self._buffer = ""
                     return
-                if not final and len(stripped) < _CLASSIFY_CHARS and "\n" not in stripped and not _SENTENCE_END.search(stripped):
-                    return
                 self._buffer = stripped
+                if not final and not _head(stripped)[1]:
+                    return
                 self._start(classify(stripped))
                 continue
 
-            cut = self._boundary(final)
-            if cut is None:
-                # No boundary yet: everything but a possible partial marker word goes into the open node.
-                keep = 0 if final else min(len(self._buffer), 24)
-                chunk, self._buffer = self._buffer[:len(self._buffer) - keep], self._buffer[len(self._buffer) - keep:]
-                self._append(chunk)
-                return
+            cut, ends = self._boundary(final)
             chunk, self._buffer = self._buffer[:cut], self._buffer[cut:]
             self._append(chunk)
+            if not ends:
+                return
             self._close()
 
-    def _boundary(self, final: bool) -> int | None:
-        """Where the open node ends inside the buffer, if it does."""
+    def _boundary(self, final: bool) -> tuple[int, bool]:
+        """How much of the buffer belongs to the open node, and whether the node ends there.
+
+        Text whose place depends on what comes next stays in the buffer, so the tree never depends on the chunking.
+        """
         buf = self._buffer
         para = buf.find("\n\n")
         size = len(self._open.text) if self._open else 0
@@ -213,14 +223,20 @@ class ThoughtTree:
             rest = buf[m.end():]
             if not rest:
                 break
+            if size + m.end() >= _MAX_STEP_CHARS or (para != -1 and m.end() >= para + 2):
+                return m.end(), True
+            if size + m.end() < 12:
+                continue
+            if not final and not _head(rest)[1]:
+                return m.start() - 1, False  # the next sentence is not complete enough to classify
             # A new sentence that opens with a strong marker starts a new step.
-            if classify(rest) in _STRONG_START and size + m.end() >= 12:
-                return m.end()
-            if size + m.end() >= _MAX_STEP_CHARS:
-                return m.end()
+            if classify(rest) in _STRONG_START:
+                return m.end(), True
         if para != -1:
-            return para + 2
-        return len(buf) if final else None
+            return para + 2, True
+        if final:
+            return len(buf), True
+        return _UNDECIDED_TAIL.search(buf).start(), False
 
     def _start(self, kind: str) -> None:
         parent = self._cur
